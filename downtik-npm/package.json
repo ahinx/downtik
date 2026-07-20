@@ -1,0 +1,41 @@
+{
+  "name": "downtik",
+  "version": "1.0.0",
+  "description": "TikTok Bulk Video Downloader & Viral Intelligence CLI - Download semua video dari akun TikTok dengan metadata lengkap dan analisis viral score.",
+  "bin": {
+    "downtik": "./bin/downtik.exe"
+  },
+  "scripts": {
+    "postinstall": "node install.js",
+    "preuninstall": "node uninstall.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/username/tiktokscrapevideo2.git"
+  },
+  "keywords": [
+    "tiktok",
+    "downloader",
+    "viral",
+    "cli",
+    "tiktok-downloader",
+    "video-downloader",
+    "tiktok-scraper",
+    "viral-score",
+    "content-analysis"
+  ],
+  "author": "downtik",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/username/tiktokscrapevideo2/issues"
+  },
+  "homepage": "https://github.com/username/tiktokscrapevideo2#readme",
+  "os": ["win32"],
+  "preferGlobal": true,
+  "files": [
+    "bin/",
+    "install.js",
+    "uninstall.js",
+    "README.md"
+  ]
+}

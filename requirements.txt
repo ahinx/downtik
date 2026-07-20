@@ -1,0 +1,9 @@
+downtik>=1.0.0
+# Core dependencies
+yt-dlp>=2024.0.0
+rich>=13.0.0
+tomli>=2.0.0
+
+# Optional: full features
+# playwright>=1.40.0
+# jinja2>=3.0.0

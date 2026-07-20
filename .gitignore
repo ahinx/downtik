@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+*.spec
+
+# Environment
+.env
+.venv
+venv/
+env/
+
+# Downloads (output)
+downloads/
+
+# Config
+downtik.toml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Packaging
+*.exe
+*.msi
+*.dmg
