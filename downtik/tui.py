@@ -1,203 +1,240 @@
 import asyncio
-import sys
 import random
-import time
 from pathlib import Path
 
 from rich.console import Console
-from rich.table import Table
 from rich.text import Text
-from rich import box
+from rich.live import Live
 from rich.prompt import Prompt
 
 from . import __version__
 
-console = Console()
+console = Console(legacy_windows=False)
 
-BANNER_TEXT = """
-+--------------------------------------------------------------------+
-|                     DOWNTIK v{version: <24}|
-|              TikTok Bulk Video Downloader                          |
-+--------------------------------------------------------------------+
-""".format(version=__version__)
 
-BANNER = Text(BANNER_TEXT, style="bold cyan")
+def _bar(pct: int, w: int = 10) -> str:
+    f = pct * w // 100
+    return f"[green]{'#' * f}[/green][dim]{'.' * (w - f)}[/dim]"
 
 
 class DowntikTUI:
     def __init__(self):
-        self.accounts: dict[str, dict] = {}
         self.queue: list[str] = []
-        self._done_accounts: list[str] = []
-        self._lock = asyncio.Lock()
+        self.results: dict[str, dict] = {}
+        self.config = {
+            "meta_level": "basic",
+            "force": False,
+            "dedup": False,
+            "min_views": 0,
+            "max_videos": 0,
+            "max_concurrent": 2,
+            "output_dir": "./downloads",
+        }
+        self._status_lines: list[str] = []
+
+    def _config_line(self) -> str:
+        c = self.config
+        parts = [f"meta:[cyan]{c['meta_level']}[/]"]
+        if c["min_views"]:
+            parts.append(f"min-view:[yellow]{c['min_views']}[/]")
+        if c["max_videos"]:
+            parts.append(f"max-video:[yellow]{c['max_videos']}[/]")
+        if c["force"]:
+            parts.append("force:[red]yes[/]")
+        if c["dedup"]:
+            parts.append("dedup:[red]yes[/]")
+        return " | ".join(parts)
+
+    def _render(self) -> str:
+        lines = []
+        lines.append(
+            "[bold cyan]DOWNTIK[/] [dim]TikTok Downloader v{}[/]".format(__version__)
+        )
+        lines.append("")
+        if not self.results:
+            lines.append("[dim]Belum ada akun[/]")
+        else:
+            for uname in list(
+                dict.fromkeys(list(self.queue) + list(self.results.keys()))
+            ):
+                if uname in self.results:
+                    r = self.results[uname]
+                    st = r.get("status", "done")
+                    total = r.get("total", 0)
+                    cur = r.get("current", total)
+                    pct = r.get("progress", 100)
+                    bar = _bar(pct)
+                    if st == "done":
+                        status = "[green]done[/]"
+                    elif st == "error":
+                        status = "[red]error[/]"
+                    else:
+                        status = f"[cyan]download {cur}/{total}[/]"
+                    lines.append(
+                        f"  {uname:{12}} {cur:>3}/{total:<3} {bar} {pct:>3}%  {status}"
+                    )
+                elif uname in self.queue:
+                    lines.append(f"  {uname:{12}} [dim]antri[/]")
+        return "\n".join(lines)
 
     async def run(self):
-        console.clear()
-        console.print(BANNER, style="bold cyan")
-        console.print(
-            " Output: [bold yellow]./downloads/@username/[/bold yellow] (folder terpisah per akun)"
-        )
-        console.print()
-
         while True:
-            raw = Prompt.ask(
-                " [bold green]Masukkan username[/bold green] (pisahkan spasi, atau [bold]done[/bold] untuk mulai)"
-            ).strip()
+            console.clear()
+            console.print(self._render())
+            console.print()
+            console.print(
+                "[dim]Masukkan @username + --flag | [yellow]done[/] mulai | [yellow]--help[/] bantuan[/]"
+            )
 
-            if not raw:
+            raw = await asyncio.to_thread(Prompt.ask, "")
+
+            if raw.lower() == "--help":
+                console.print()
+                flags = [
+                    ("--meta-full", "Metadata lengkap"),
+                    ("--meta-adv", "Metadata advanced"),
+                    ("--force", "Download ulang semua"),
+                    ("--min-views N", "Filter views minimum"),
+                    ("--max-videos N", "Batasi jumlah video"),
+                    ("--dedup", "Skip duplikat"),
+                    ("--max-concurrent N", "Download parallel"),
+                ]
+                for f, d in flags:
+                    console.print(f"  [bold]{f}[/]  [dim]{d}[/]")
+                console.print()
+                await asyncio.to_thread(input, "Tekan Enter...")
                 continue
 
-            if raw.lower() in ("done", "start", ""):
-                if not self.accounts and not self.queue:
-                    console.print(
-                        "[red]Tidak ada akun. Masukkan minimal 1 username.[/red]"
-                    )
+            if raw.lower() in ("done", "start"):
+                if not self.queue:
+                    console.print("[red]Minimal 1 akun.[/]")
+                    await asyncio.sleep(1)
                     continue
                 break
 
-            usernames = [u.strip().lstrip("@") for u in raw.split() if u.strip()]
-            for u in usernames:
-                display = f"@{u}"
-                if display not in self.accounts and display not in self.queue:
-                    self.queue.append(display)
+            tokens = raw.split()
+            i = 0
+            has_user = False
+            while i < len(tokens):
+                t = tokens[i]
+                if t.startswith("@"):
+                    u = f"@{t.strip().lstrip('@')}"
+                    if u not in self.queue and u not in self.results:
+                        self.queue.append(u)
+                    has_user = True
+                    i += 1
+                elif t == "--meta-full":
+                    self.config["meta_level"] = "full"
+                    i += 1
+                elif t == "--meta-adv":
+                    self.config["meta_level"] = "adv"
+                    i += 1
+                elif t == "--force":
+                    self.config["force"] = True
+                    i += 1
+                elif t == "--dedup":
+                    self.config["dedup"] = True
+                    i += 1
+                elif t == "--min-views" and i + 1 < len(tokens):
+                    try:
+                        self.config["min_views"] = int(tokens[i + 1])
+                        i += 2
+                    except:
+                        i += 1
+                elif t == "--max-videos" and i + 1 < len(tokens):
+                    try:
+                        self.config["max_videos"] = int(tokens[i + 1])
+                        i += 2
+                    except:
+                        i += 1
+                elif t == "--max-concurrent" and i + 1 < len(tokens):
+                    try:
+                        self.config["max_concurrent"] = int(tokens[i + 1])
+                        i += 2
+                    except:
+                        i += 1
+                else:
+                    i += 1
 
-            console.print(
-                f" [blue]✓[/blue] {len(usernames)} akun ditambahkan ke antrian. Total: [bold]{len(self.queue)}[/bold]"
-            )
-            self._render_queue()
+            if not has_user:
+                console.print(f"[red]?[/] {raw}")
+                await asyncio.sleep(0.5)
 
         if not self.queue:
-            console.print("[red]Tidak ada akun untuk diproses.[/red]")
             return
 
-        console.print(
-            f"\n [bold cyan]Memulai download {len(self.queue)} akun...[/bold cyan]\n"
-        )
-        await self._process_queue()
+        output_dir = Path(self.config["output_dir"]).resolve()
+        max_conc = self.config["max_concurrent"]
 
-    def _render_queue(self):
-        table = Table(box=box.SIMPLE, header_style="bold cyan", width=60)
-        table.add_column("#", style="dim", width=3)
-        table.add_column("Username", width=20)
-        table.add_column("Status", width=15)
+        with Live(console=console, refresh_per_second=4, screen=False) as live:
+            sem = asyncio.Semaphore(max_conc)
 
-        for i, uname in enumerate(self.queue, 1):
-            status = "[yellow]⏳ Antri[/yellow]"
-            table.add_row(str(i), uname, status)
-
-        console.print(table)
-
-    async def _process_queue(self):
-        max_concurrent = 2
-        semaphore = asyncio.Semaphore(max_concurrent)
-
-        async def _process_one(uname: str):
-            async with semaphore:
-                await self._download_account(uname)
-
-        tasks = [_process_one(uname) for uname in self.queue]
-        await asyncio.gather(*tasks, return_exceptions=True)
-
-        self._show_summary()
-
-    async def _download_account(self, username: str):
-        from .downloader import Downloader
-
-        self.accounts[username] = {
-            "status": "fetching",
-            "total": 0,
-            "current": 0,
-            "progress": 0,
-            "title": "",
-        }
-
-        downloader = Downloader(
-            on_progress=lambda event, data: None,
-        )
-
-        try:
-            normalized = username.lstrip("@")
-            videos = downloader.fetch_video_list(normalized)
-            total = len(videos)
-
-            self.accounts[username] = {
-                "status": "downloading",
-                "total": total,
-                "current": 0,
-                "progress": 0,
-                "title": videos[0].get("title", "") if videos else "",
-            }
-
-            for i, video in enumerate(videos, 1):
-                self.accounts[username].update(
-                    {
-                        "current": i,
-                        "progress": int(i / total * 100),
-                        "title": video.get("title", ""),
+            async def _proc(uname: str):
+                async with sem:
+                    if uname in self.queue:
+                        self.queue.remove(uname)
+                    self.results[uname] = {
+                        "status": "mulai",
+                        "total": 0,
+                        "current": 0,
+                        "progress": 0,
                     }
-                )
 
-                try:
-                    downloader.download_video(normalized, video)
-                except:
-                    pass
+                    from .downloader import Downloader
 
-                if i < total:
-                    import random, time
+                    c = self.config
+                    dl = Downloader(
+                        output_dir=str(output_dir),
+                        delay_min=2,
+                        delay_max=5,
+                        min_views=c["min_views"],
+                        max_videos=c["max_videos"],
+                        dedup=c["dedup"],
+                        force=c["force"],
+                        meta_level=c["meta_level"],
+                        max_concurrent=1,
+                        on_progress=lambda e, d: None,
+                    )
 
-                    time.sleep(random.uniform(1, 3))
+                    try:
+                        norm = uname.lstrip("@")
+                        videos = dl.fetch_video_list(norm)
+                        videos = dl._apply_filters(videos)
+                        total = len(videos)
+                        self.results[uname] = {
+                            "status": "download",
+                            "total": total,
+                            "current": 0,
+                            "progress": 0,
+                        }
 
-            self.accounts[username]["status"] = "done"
-            self.accounts[username]["progress"] = 100
-            self._done_accounts.append(username)
+                        for i, video in enumerate(videos, 1):
+                            self.results[uname].update(
+                                {"current": i, "progress": int(i / total * 100)}
+                            )
+                            try:
+                                dl.download_video(norm, video)
+                            except:
+                                pass
+                            if i < total:
+                                await asyncio.sleep(random.uniform(2, 5))
 
-        except Exception as e:
-            self.accounts[username]["status"] = "error"
-            self.accounts[username]["error"] = str(e)
+                        self.results[uname]["status"] = "done"
+                        self.results[uname]["progress"] = 100
+                        self.results[uname]["downloaded"] = total
+                    except Exception:
+                        self.results[uname]["status"] = "error"
+                        self.results[uname]["downloaded"] = 0
 
-    def _show_summary(self):
-        console.clear()
-        console.print(BANNER, style="bold cyan")
-        console.print("\n[bold green]DOWNLOAD SELESAI[/bold green]\n")
-
-        table = Table(box=box.SIMPLE, header_style="bold")
-        table.add_column("Account", width=20)
-        table.add_column("Status", width=15)
-        table.add_column("Videos", width=10)
-
-        success = 0
-        failed = 0
-        for uname, data in self.accounts.items():
-            if data["status"] == "done":
-                status = "[green]✅ Selesai[/green]"
-                success += 1
-            else:
-                status = f"[red]❌ Gagal: {data.get('error', 'unknown')}[/red]"
-                failed += 1
-            table.add_row(uname, status, str(data.get("total", 0)))
-
-        console.print(table)
-        console.print(
-            f"\n [bold]{success}[/bold] akun berhasil, [bold]{failed}[/bold] gagal"
-        )
-        console.print(
-            f" 📁 Output: [bold yellow]{Path.cwd() / 'downloads'}[/bold yellow]"
-        )
-        console.print()
-
-        while True:
-            again = Prompt.ask(
-                " [bold cyan]Tambah akun lagi?[/bold cyan] (y/n)", default="n"
+            await asyncio.gather(
+                *[_proc(u) for u in list(self.queue)], return_exceptions=True
             )
-            if again.lower() == "y":
-                self.queue.clear()
-                self.accounts.clear()
-                self._done_accounts.clear()
-                asyncio.create_task(self.run())
-                return
-            else:
-                console.print("\n[bold]Terima kasih telah menggunakan Downtik![/bold]")
-                console.print(
-                    " 📊 Report & dashboard: [bold yellow]./downloads/reports/[/bold yellow]\n"
-                )
-                return
+            live.update(self._render())
+
+        console.print()
+        console.print("[bold green]SELESAI[/]")
+        for u, r in self.results.items():
+            d = r.get("downloaded", 0)
+            s = "[green]done[/]" if r.get("status") == "done" else "[red]error[/]"
+            console.print(f"  {u} {s}  {d} video")
+        console.print(f"\n[dim]Output: {output_dir}[/]")

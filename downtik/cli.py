@@ -5,6 +5,12 @@ import os
 from pathlib import Path
 from datetime import datetime
 
+from rich.console import Console
+from rich.panel import Panel
+from rich.text import Text
+from rich.align import Align
+from rich import box
+
 from . import __version__
 from .errors import DowntikError, PlaywrightNotInstalledError
 from .config import (
@@ -27,47 +33,86 @@ from .analyzer import Analyzer
 from .dashboard import generate_dashboard
 from .completion import install_completion, detect_shell
 
+console = Console(legacy_windows=False)
+
+
+def _safe(text: str, maxlen: int = 200) -> str:
+    return text.encode("ascii", "ignore").decode("ascii")[:maxlen]
+
 
 def print_banner():
-    box_top = "+" + "=" * 66 + "+"
-    title = "DOWNTIK v" + __version__
-    subtitle = "TikTok Bulk Video Downloader"
-    print(box_top)
-    print("|" + title.center(66) + "|")
-    print("|" + subtitle.center(66) + "|")
-    print(box_top)
+    letters = "DOWNTIK"
+    top = " ".join("+-+" for _ in letters)
+    bot = " ".join("+-+" for _ in letters)
+
+    grid = Text()
+    grid.append(top, style="cyan")
+    grid.append("\n")
+    for i, ch in enumerate(letters):
+        if i > 0:
+            grid.append(" ", style="cyan")
+        grid.append("|", style="cyan")
+        grid.append(ch, style="bold bright_magenta")
+        grid.append("|", style="cyan")
+    grid.append("\n")
+    grid.append(bot, style="cyan")
+
+    content = Text.assemble(
+        grid,
+        "\n",
+        ("TikTok Video Downloader", "white"),
+        "\n",
+        (f"v{__version__}", "dim white"),
+    )
+
+    console.print(
+        Panel(
+            Align.center(content),
+            box=box.ASCII,
+            border_style="cyan",
+            padding=(1, 2),
+        )
+    )
 
 
 def print_help():
     print_banner()
-    print("""
-Penggunaan:
-  downtik                            Mode interaktif (TUI)
-  downtik @akun1 @akun2             Download langsung beberapa akun
-  downtik download @akun            Download satu akun
-  downtik list @a1 @a2 @a3          Download beberapa akun
-  downtik batch daftar.txt          Download dari file (1 akun per baris)
-  downtik --track-sound SOUND_ID    Lacak sound tertentu
-  downtik --init-config             Buat file konfigurasi
-  downtik --install-completion      Install autocompletion shell
-  downtik --help                    Tampilkan bantuan ini
-  downtik --version                 Tampilkan versi
-
-Opsi:
-  --force               Download ulang semua video (abaikan tracker)
-  --meta-full           Ambil metadata lengkap (like, comment, share, save)
-  --meta-adv            Ambil metadata advanced (butuh Playwright)
-  --min-views N         Hanya download video dengan views >= N
-  --max-videos N        Batasi jumlah video per akun
-  --dedup               Skip video duplikat antar akun
-  --output-dir DIR      Tentukan folder output (default: ./downloads)
-  --max-concurrent N    Maks akun berjalan bersamaan (default: 2)
-
-Contoh:
-  downtik @tiktok @nike
-  downtik @akun1 --meta-full --min-views 50000 --max-videos 20
-  downtik --file akun.txt --dedup --output-dir "./video/tiktok"
-""")
+    console.print()
+    help_text = Text.assemble(
+        ("PENGGUNAAN\n", "bold cyan"),
+        ("  downtik                       ", "white"),
+        ("Mode interaktif\n", "dim"),
+        ("  downtik @akun1 @akun2        ", "white"),
+        ("Download langsung\n", "dim"),
+        ("  downtik --batch daftar.txt   ", "white"),
+        ("Batch dari file\n", "dim"),
+        ("  downtik --help               ", "white"),
+        ("Bantuan ini\n\n", "dim"),
+        ("OPSI\n", "bold cyan"),
+        ("  --force           ", "white"),
+        ("Download ulang semua video\n", "dim"),
+        ("  --meta-full       ", "white"),
+        ("Metadata lengkap (like, comment, dll)\n", "dim"),
+        ("  --meta-adv        ", "white"),
+        ("Metadata advanced (butuh Playwright)\n", "dim"),
+        ("  --min-views N     ", "white"),
+        ("Filter views minimum\n", "dim"),
+        ("  --max-videos N    ", "white"),
+        ("Batasi jumlah video\n", "dim"),
+        ("  --dedup           ", "white"),
+        ("Skip duplikat antar akun\n", "dim"),
+        ("  --track-sound ID  ", "white"),
+        ("Lacak sound tertentu\n", "dim"),
+        ("  --init-config     ", "white"),
+        ("Buat file konfigurasi\n", "dim"),
+        ("  --install-completion ", "white"),
+        ("Install autocompletion shell\n\n", "dim"),
+        ("CONTOH\n", "bold cyan"),
+        ("  downtik @tiktok @nike\n", "white"),
+        ("  downtik @akun1 --meta-full --min-views 50000\n", "white"),
+        ("  downtik --file akun.txt --dedup\n", "white"),
+    )
+    console.print(Panel(help_text, box=box.ASCII, border_style="cyan", padding=(1, 2)))
 
 
 def parse_args(args: list[str] | None = None) -> dict:
@@ -172,7 +217,7 @@ def resolve_accounts(parsed: dict, config: dict) -> list[str]:
                 if line and not line.startswith("#"):
                     usernames.append(f"@{line}")
         else:
-            print(f"[red]File tidak ditemukan: {batch_file}[/red]")
+            console.print(f"[red]File tidak ditemukan: {batch_file}[/red]")
 
     usernames.extend(parsed.get("usernames", []))
     usernames.extend(config.get("default_accounts", []))
@@ -201,16 +246,15 @@ async def async_main(parsed: dict):
     usernames = resolve_accounts(parsed, config)
 
     if not usernames:
-        print(
-            "[yellow]Tidak ada akun untuk diproses. Gunakan --help untuk bantuan.[/yellow]"
-        )
+        console.print("[yellow]Tidak ada akun.[/yellow]")
         return
 
     meta_level = merged["meta_level"]
 
-    print(f"\n[cyan]Memulai download {len(usernames)} akun...[/cyan]")
-    print(f"[dim]Metadata level: {meta_level}")
-    print(f"Output: {output_dir}[/dim]\n")
+    console.print(f"\n[cyan]Memulai download {len(usernames)} akun...[/cyan]")
+    console.print(
+        f" Metadata: [bold]{meta_level}[/bold]   Output: [bold]{output_dir}[/bold]\n"
+    )
 
     downloader = Downloader(
         output_dir=str(output_dir),
@@ -228,7 +272,7 @@ async def async_main(parsed: dict):
 
     for result in results:
         if "error" in result:
-            print(f"  [red]Error: {result['error']}[/red]")
+            console.print(f"  [red]Error: {_safe(result['error'], 120)}[/red]")
             continue
 
         username = result.get("username", "")
@@ -269,27 +313,45 @@ async def async_main(parsed: dict):
                 all_growth[f"@{username}"] = growth
 
     if all_metadata_raw:
-        print("\n[cyan]Menganalisis data antar akun...[/cyan]")
+        console.print("\n[cyan]Menganalisis data...[/cyan]")
         analyzer = Analyzer(output_dir)
         analyzer.analyze(all_metadata_raw, all_growth if all_growth else None)
 
-        print("[cyan]Membuat dashboard HTML...[/cyan]")
+        console.print("[cyan]Membuat dashboard...[/cyan]")
         dashboard_path = generate_dashboard(
             all_metadata_raw, all_growth if all_growth else None
         )
-        print(f"  [green]Dashboard: {dashboard_path}[/green]")
+        console.print(f"  [green]Dashboard: {dashboard_path}[/green]")
 
-    print("\n[bold green]Selesai![/bold green]")
     total_downloaded = sum(r.get("downloaded", 0) for r in all_account_results)
     total_skipped = sum(r.get("skipped", 0) for r in all_account_results)
     total_failed = sum(r.get("failed", 0) for r in all_account_results)
-    print(f"  [bold]{total_downloaded}[/bold] video berhasil didownload")
-    print(f"  [dim]{total_skipped}[/dim] video di-skip")
-    if total_failed:
-        print(f"  [red]{total_failed}[/red] video gagal")
-    print(f"  Output: {output_dir}")
-    print(f"  CSV: {output_dir / 'reports' / 'full_analysis.csv'}")
-    print(f"  Dashboard: {output_dir / 'reports' / 'viral_dashboard.html'}")
+
+    summary = Text.assemble(
+        ("SELESAI\n", "bold green"),
+        (f"\n  {total_downloaded} video berhasil  ", "bold white"),
+        (f"{total_skipped} skipped  ", "yellow"),
+        (
+            f"{total_failed} gagal\n" if total_failed else "\n",
+            "red" if total_failed else "",
+        ),
+        ("\n  Output: ", "white"),
+        (f"{output_dir}\n", "bold cyan"),
+        ("  CSV: ", "white"),
+        (f"{output_dir}/reports/full_analysis.csv\n", "bold cyan"),
+        ("  Dashboard: ", "white"),
+        (f"{output_dir}/reports/viral_dashboard.html\n", "bold cyan"),
+    )
+
+    console.print()
+    console.print(
+        Panel(
+            Align.center(summary),
+            box=box.ASCII,
+            border_style="green",
+            padding=(1, 2),
+        )
+    )
 
     while True:
         try:
@@ -306,67 +368,50 @@ async def async_main(parsed: dict):
                     await async_main(parsed)
                 return
             else:
-                print("\nTerima kasih telah menggunakan Downtik!")
+                console.print(
+                    "\n[green]Terima kasih telah menggunakan Downtik![/green]"
+                )
                 return
         except (EOFError, KeyboardInterrupt):
-            print()
+            console.print()
             return
 
 
 def _show_progress(event: str, data: dict):
     if event == "fetching":
-        print(f"  [yellow]~[/yellow] Mendapatkan daftar video @{data['username']}...")
+        console.print(
+            f"  [yellow]~[/yellow] Mendapatkan daftar [bold]@{data['username']}[/bold]..."
+        )
     elif event == "downloading":
         username = data.get("username", "")
         current = data.get("current", 0)
         total = data.get("total", 0)
-        title = data.get("video", {}).get("title", "")[:40]
         pct = int(current / total * 100) if total else 0
         bar = "#" * (pct // 5) + "." * (20 - pct // 5)
-        print(
-            f"  [cyan]-[/cyan] @{username} [{current}/{total}] {bar} {pct}% - {title}"
+        console.print(
+            f"  [cyan]\\\\[/cyan] @{username} [{current}/{total}] {bar} {pct}%"
         )
     elif event == "skip":
-        print(
-            f"  [dim]>> Skip[/dim] @{data['username']} - {data.get('video', {}).get('title', '')[:40]}"
-        )
+        console.print(f"  [dim]>[/dim] @{data['username']} - skipped")
     elif event == "done":
         d = data.get("downloaded", 0)
         s = data.get("skipped", 0)
         f = data.get("failed", 0)
-        print(
-            f"  [green]V[/green] @{data['username']} - {d} downloaded, {s} skipped, {f} failed"
+        console.print(
+            f"  [green]done[/green] @{data['username']} - {d} ok, {s} skip, {f} fail"
         )
     elif event == "error":
-        print(
-            f"  [red]X Error[/red] @{data.get('username', '')}: {data.get('error', '')}"
+        console.print(
+            f"  [red]error[/red] @{data.get('username', '')}: {data.get('error', '')}"
         )
-    elif event == "filtered":
-        pass
     elif event == "no_videos":
-        print(f"  [yellow]![/yellow] @{data['username']} - Tidak ada video")
-    elif event == "sound_search":
-        print(
-            f"  [yellow]?[/yellow] Mencari video dengan sound {data.get('sound_id', '')}..."
-        )
-    elif event == "sound_downloading":
-        d = data
-        print(
-            f"  [cyan]-[/cyan] Sound {d.get('sound_id', '')[:20]} [{d.get('current', 0)}/{d.get('total', 0)}]"
-        )
-    elif event == "sound_done":
-        d = data
-        print(
-            f"  [green]V[/green] Sound {d.get('sound_id', '')[:20]} - {d.get('downloaded', 0)} downloaded"
-        )
+        console.print(f"  [yellow]![/yellow] @{data['username']} - Tidak ada video")
 
 
 def main():
     args = sys.argv[1:]
 
     if not args:
-        print_banner()
-        print("Mode interaktif dimulai. Ketik username untuk mulai.\n")
         from .tui import DowntikTUI
 
         tui = DowntikTUI()
@@ -376,24 +421,24 @@ def main():
     parsed = parse_args(args)
 
     if parsed["version"]:
-        print(f"downtik v{__version__}")
+        console.print(f"downtik v{__version__}")
         return
 
     if parsed["init_config"]:
         path = _init_config()
-        print(f"[green]Config dibuat: {path}[/green]")
+        console.print(f"[green]Config dibuat: {path}[/green]")
         return
 
     if parsed["install_completion"]:
         shell = detect_shell()
         msg = install_completion(shell)
-        print(msg)
+        console.print(msg)
         return
 
     track_sound = parsed.get("track_sound")
     if track_sound:
         print_banner()
-        print(f"[cyan]Sound Tracker: {track_sound}[/cyan]\n")
+        console.print(f"\n[cyan]Sound Tracker: {track_sound}[/cyan]\n")
         from .sound_tracker import SoundTracker
 
         st = SoundTracker(
@@ -401,9 +446,7 @@ def main():
             on_progress=lambda event, data: _show_progress(event, data),
         )
         result = asyncio.run(st.run())
-        print(
-            f"\n[green]Selesai! {result.get('downloaded', 0)} video dari sound {track_sound}[/green]"
-        )
+        console.print(f"\n[green]Selesai! {result.get('downloaded', 0)} video[/green]")
         return
 
     print_banner()
