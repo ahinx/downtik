@@ -51,7 +51,7 @@ class DowntikTUI:
             "[bold cyan]DOWNTIK[/] [dim]TikTok Downloader v{}[/]".format(__version__)
         )
         lines.append("")
-        if not self.results:
+        if not self.queue and not self.results:
             lines.append("[dim]Belum ada akun[/]")
         else:
             for uname in list(

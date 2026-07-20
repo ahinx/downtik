@@ -1,6 +1,6 @@
 {
   "name": "downtik",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "TikTok Bulk Video Downloader & Viral Intelligence CLI - Download semua video dari akun TikTok dengan metadata lengkap dan analisis viral score.",
   "bin": {
     "downtik": "./bin/downtik.exe"
